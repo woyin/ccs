@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  verify-linux-x86_64:
     runs-on: ubuntu-latest
 
     steps:
@@ -30,26 +30,81 @@ jobs:
       - name: Run tests
         run: cargo test
 
+  build-matrix:
+    needs: verify-linux-x86_64
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+            archive_suffix: darwin-aarch64
+          - runner: macos-13
+            target: x86_64-apple-darwin
+            archive_suffix: darwin-x86_64
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive_suffix: linux-aarch64
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive_suffix: linux-x86_64
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+
       - name: Build release binary
-        run: cargo build --release
+        run: cargo build --release --target ${{ matrix.target }}
 
       - name: Package release asset
         run: |
           SHORT_SHA="${GITHUB_SHA::6}"
-          ASSET_NAME="ccs-${SHORT_SHA}-linux-x86_64.tar.gz"
-          tar -czf "$ASSET_NAME" -C target/release ccs
-          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+          ASSET_NAME="ccs-${SHORT_SHA}-${{ matrix.archive_suffix }}.tar.gz"
+          tar -czf "$ASSET_NAME" -C target/${{ matrix.target }}/release ccs
           echo "ASSET_NAME=$ASSET_NAME" >> "$GITHUB_ENV"
+
+      - name: Upload packaged artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive_suffix }}
+          path: ${{ env.ASSET_NAME }}
+          if-no-files-found: error
+
+  publish-release:
+    needs: build-matrix
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Prepare release metadata
+        run: |
+          SHORT_SHA="${GITHUB_SHA::6}"
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+          echo "TAG=sha-${SHORT_SHA}" >> "$GITHUB_ENV"
+          printf '%s\n' dist/*/* > release-assets.txt
 
       - name: Create or update release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="sha-${SHORT_SHA}"
           TITLE="$SHORT_SHA"
-          NOTES="Automated release for commit ${GITHUB_SHA}."
+          NOTES="Automated multi-platform release for commit ${GITHUB_SHA}."
+          mapfile -t ASSETS < release-assets.txt
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET_NAME" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" "$ASSET_NAME" --title "$TITLE" --notes "$NOTES"
+            gh release create "$TAG" "${ASSETS[@]}" --title "$TITLE" --notes "$NOTES"
           fi
