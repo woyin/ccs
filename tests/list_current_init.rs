@@ -1,0 +1,54 @@
+use std::fs;
+
+use assert_cmd::Command;
+use tempfile::tempdir;
+
+const PROFILE_JSON: &str = r#"{
+  "env": {
+    "ANTHROPIC_AUTH_TOKEN": "token-demo",
+    "ANTHROPIC_BASE_URL": "https://example.com",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "haiku-demo",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "opus-demo",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "sonnet-demo"
+  },
+  "model": "sonnet-demo"
+}"#;
+
+#[test]
+fn list_prints_profile_names_without_extension() {
+    let config_dir = tempdir().unwrap();
+    fs::write(config_dir.path().join("alpha.json"), PROFILE_JSON).unwrap();
+    fs::write(config_dir.path().join("beta.json"), PROFILE_JSON).unwrap();
+    fs::write(config_dir.path().join("index.json"), "{}").unwrap();
+
+    let mut cmd = Command::cargo_bin("ccs").unwrap();
+    cmd.env("CCS_CONFIG_DIR", config_dir.path());
+    cmd.arg("list");
+    cmd.assert().success().stdout("alpha\nbeta\n");
+}
+
+#[test]
+fn current_prints_current_project_config() {
+    let workspace = tempdir().unwrap();
+    let target = workspace.path().join(".claude").join("settings.local.json");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(&target, format!("{PROFILE_JSON}\n")).unwrap();
+
+    let mut cmd = Command::cargo_bin("ccs").unwrap();
+    cmd.current_dir(workspace.path());
+    cmd.arg("current");
+    cmd.assert().success().stdout(format!("{PROFILE_JSON}\n"));
+}
+
+#[test]
+fn init_creates_example_index_and_profile() {
+    let config_dir = tempdir().unwrap();
+
+    let mut cmd = Command::cargo_bin("ccs").unwrap();
+    cmd.env("CCS_CONFIG_DIR", config_dir.path());
+    cmd.arg("init");
+    cmd.assert().success();
+
+    assert!(config_dir.path().join("index.json").exists());
+    assert!(config_dir.path().join("default.json").exists());
+}
