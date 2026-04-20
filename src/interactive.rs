@@ -1,4 +1,8 @@
-use std::{collections::VecDeque, env};
+use std::{
+    collections::VecDeque,
+    env,
+    io::{self, Write},
+};
 
 use anyhow::{Result, bail};
 
@@ -8,45 +12,46 @@ use crate::{
 };
 
 pub fn build_from_index_or_prompt() -> Result<ProfileConfig> {
+    let mut input = Input::new();
     match store::load_index()? {
-        Some(index) => build_from_index(&index),
-        None => prompt_full_profile(),
+        Some(index) => build_from_index(&index, &mut input),
+        None => prompt_full_profile_with_input(&mut input),
     }
 }
 
 pub fn prompt_full_profile() -> Result<ProfileConfig> {
-    let mut answers = test_answers();
-    prompt_full_profile_with_answers(&mut answers)
+    let mut input = Input::new();
+    prompt_full_profile_with_input(&mut input)
 }
 
 pub fn prompt_new_provider() -> Result<NewProviderOutput> {
-    let mut answers = test_answers();
-    let provider_name = next_answer(&mut answers, "provider name")?;
-    let base_url = next_answer(&mut answers, "provider url")?;
-    let model_source = next_answer(&mut answers, "model source")?;
+    let mut input = Input::new();
+    let provider_name = input.next_required("provider name")?;
+    let base_url = input.next_required("provider url")?;
+    let model_source = input.next_required("model source")?;
 
     let (haiku, opus, sonnet, default) = if model_source == "skip" {
         (
-            next_answer(&mut answers, "ANTHROPIC_DEFAULT_HAIKU_MODEL")?,
-            next_answer(&mut answers, "ANTHROPIC_DEFAULT_OPUS_MODEL")?,
-            next_answer(&mut answers, "ANTHROPIC_DEFAULT_SONNET_MODEL")?,
-            next_answer(&mut answers, "default model")?,
+            input.next_required("ANTHROPIC_DEFAULT_HAIKU_MODEL")?,
+            input.next_required("ANTHROPIC_DEFAULT_OPUS_MODEL")?,
+            input.next_required("ANTHROPIC_DEFAULT_SONNET_MODEL")?,
+            input.next_required("default model")?,
         )
     } else if model_source == "fetch" {
         let _ = fetch_model_catalog(&base_url);
         (
-            next_answer(&mut answers, "ANTHROPIC_DEFAULT_HAIKU_MODEL")?,
-            next_answer(&mut answers, "ANTHROPIC_DEFAULT_OPUS_MODEL")?,
-            next_answer(&mut answers, "ANTHROPIC_DEFAULT_SONNET_MODEL")?,
-            next_answer(&mut answers, "default model")?,
+            input.next_required("ANTHROPIC_DEFAULT_HAIKU_MODEL")?,
+            input.next_required("ANTHROPIC_DEFAULT_OPUS_MODEL")?,
+            input.next_required("ANTHROPIC_DEFAULT_SONNET_MODEL")?,
+            input.next_required("default model")?,
         )
     } else {
         bail!("unknown model source `{model_source}`");
     };
 
-    let key_name = next_answer(&mut answers, "key name")?;
-    let token = next_answer(&mut answers, "token")?;
-    let generate_profile = next_answer(&mut answers, "generate profile")?;
+    let key_name = input.next_required("key name")?;
+    let token = input.next_required("token")?;
+    let generate_profile = input.next_required("generate profile")?;
 
     let provider = BaseUrlEntry {
         name: provider_name,
@@ -64,7 +69,7 @@ pub fn prompt_new_provider() -> Result<NewProviderOutput> {
     };
 
     let profile = if generate_profile == "yes" {
-        let profile_name = next_answer(&mut answers, "profile name")?;
+        let profile_name = input.next_required("profile name")?;
         Some((
             profile_name,
             ProfileConfig {
@@ -85,32 +90,32 @@ pub fn prompt_new_provider() -> Result<NewProviderOutput> {
     Ok(NewProviderOutput { provider, profile })
 }
 
-fn prompt_full_profile_with_answers(answers: &mut VecDeque<String>) -> Result<ProfileConfig> {
+fn prompt_full_profile_with_input(input: &mut Input) -> Result<ProfileConfig> {
     Ok(ProfileConfig {
         env: ProfileEnv {
-            anthropic_auth_token: next_answer(answers, "ANTHROPIC_AUTH_TOKEN")?,
-            anthropic_base_url: next_answer(answers, "ANTHROPIC_BASE_URL")?,
-            anthropic_default_haiku_model: next_answer(answers, "ANTHROPIC_DEFAULT_HAIKU_MODEL")?,
-            anthropic_default_opus_model: next_answer(answers, "ANTHROPIC_DEFAULT_OPUS_MODEL")?,
-            anthropic_default_sonnet_model: next_answer(answers, "ANTHROPIC_DEFAULT_SONNET_MODEL")?,
+            anthropic_auth_token: input.next_required("ANTHROPIC_AUTH_TOKEN")?,
+            anthropic_base_url: input.next_required("ANTHROPIC_BASE_URL")?,
+            anthropic_default_haiku_model: input.next_required("ANTHROPIC_DEFAULT_HAIKU_MODEL")?,
+            anthropic_default_opus_model: input.next_required("ANTHROPIC_DEFAULT_OPUS_MODEL")?,
+            anthropic_default_sonnet_model: input
+                .next_required("ANTHROPIC_DEFAULT_SONNET_MODEL")?,
         },
-        model: next_answer(answers, "model")?,
+        model: input.next_required("model")?,
     })
 }
 
-fn build_from_index(index: &IndexConfig) -> Result<ProfileConfig> {
-    let mut answers = test_answers();
-    let base_url = choose_base_url(index, &mut answers)?;
-    let key = choose_key(base_url, &mut answers)?;
+fn build_from_index(index: &IndexConfig, input: &mut Input) -> Result<ProfileConfig> {
+    let base_url = choose_base_url(index, input)?;
+    let key = choose_key(base_url, input)?;
     let resolved_url = match &base_url.url {
         Some(url) => url.clone(),
-        None => next_answer(&mut answers, "ANTHROPIC_BASE_URL")?,
+        None => input.next_required("ANTHROPIC_BASE_URL")?,
     };
     let token = match &key.token {
         Some(token) => token.clone(),
-        None => next_answer(&mut answers, "ANTHROPIC_AUTH_TOKEN")?,
+        None => input.next_required("ANTHROPIC_AUTH_TOKEN")?,
     };
-    let models = resolve_models(&key.models, &mut answers)?;
+    let models = resolve_models(&key.models, input)?;
 
     Ok(ProfileConfig {
         env: ProfileEnv {
@@ -126,7 +131,7 @@ fn build_from_index(index: &IndexConfig) -> Result<ProfileConfig> {
 
 fn choose_base_url<'a>(
     index: &'a IndexConfig,
-    answers: &mut VecDeque<String>,
+    input: &mut Input,
 ) -> Result<&'a crate::schema::BaseUrlEntry> {
     if index.base_urls.is_empty() {
         bail!("index.json contains no base_urls");
@@ -134,7 +139,9 @@ fn choose_base_url<'a>(
     if index.base_urls.len() == 1 {
         return Ok(&index.base_urls[0]);
     }
-    let idx = next_answer(answers, "base_url selection")?.parse::<usize>()?;
+    let idx = input
+        .next_required("base_url selection")?
+        .parse::<usize>()?;
     index
         .base_urls
         .get(idx)
@@ -143,7 +150,7 @@ fn choose_base_url<'a>(
 
 fn choose_key<'a>(
     base_url: &'a crate::schema::BaseUrlEntry,
-    answers: &mut VecDeque<String>,
+    input: &mut Input,
 ) -> Result<&'a crate::schema::KeyEntry> {
     if base_url.keys.is_empty() {
         bail!("selected base_url contains no keys");
@@ -151,26 +158,26 @@ fn choose_key<'a>(
     if base_url.keys.len() == 1 {
         return Ok(&base_url.keys[0]);
     }
-    let idx = next_answer(answers, "key selection")?.parse::<usize>()?;
+    let idx = input.next_required("key selection")?.parse::<usize>()?;
     base_url
         .keys
         .get(idx)
         .ok_or_else(|| anyhow::anyhow!("invalid key selection"))
 }
 
-fn resolve_models(models: &ModelMap, answers: &mut VecDeque<String>) -> Result<ResolvedModels> {
+fn resolve_models(models: &ModelMap, input: &mut Input) -> Result<ResolvedModels> {
     let haiku = if models.haiku.is_empty() {
-        next_answer(answers, "ANTHROPIC_DEFAULT_HAIKU_MODEL")?
+        input.next_required("ANTHROPIC_DEFAULT_HAIKU_MODEL")?
     } else {
         models.haiku.clone()
     };
     let opus = if models.opus.is_empty() {
-        next_answer(answers, "ANTHROPIC_DEFAULT_OPUS_MODEL")?
+        input.next_required("ANTHROPIC_DEFAULT_OPUS_MODEL")?
     } else {
         models.opus.clone()
     };
     let sonnet = if models.sonnet.is_empty() {
-        next_answer(answers, "ANTHROPIC_DEFAULT_SONNET_MODEL")?
+        input.next_required("ANTHROPIC_DEFAULT_SONNET_MODEL")?
     } else {
         models.sonnet.clone()
     };
@@ -181,7 +188,7 @@ fn resolve_models(models: &ModelMap, answers: &mut VecDeque<String>) -> Result<R
         models.default.clone()
     };
 
-    let selected = match next_optional_answer(answers) {
+    let selected = match input.next_optional("model")? {
         Some(value) if !value.is_empty() => {
             materialize_selected_model(&value, &haiku, &opus, &sonnet)
         }
@@ -205,15 +212,6 @@ fn materialize_selected_model(choice: &str, haiku: &str, opus: &str, sonnet: &st
     }
 }
 
-fn test_answers() -> VecDeque<String> {
-    env::var("CCS_TEST_ANSWERS")
-        .unwrap_or_default()
-        .split('|')
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-        .collect()
-}
-
 fn fetch_model_catalog(base_url: &str) -> Result<Vec<String>> {
     let _endpoint = format!("{}/v1/models", base_url.trim_end_matches('/'));
     match env::var("CCS_TEST_MODELS_JSON") {
@@ -235,16 +233,6 @@ fn parse_model_ids(body: &str) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-fn next_answer(answers: &mut VecDeque<String>, field: &str) -> Result<String> {
-    answers
-        .pop_front()
-        .ok_or_else(|| anyhow::anyhow!("missing test answer for {field}"))
-}
-
-fn next_optional_answer(answers: &mut VecDeque<String>) -> Option<String> {
-    answers.pop_front()
-}
-
 pub struct NewProviderOutput {
     pub provider: BaseUrlEntry,
     pub profile: Option<(String, ProfileConfig)>,
@@ -255,4 +243,68 @@ struct ResolvedModels {
     opus: String,
     sonnet: String,
     selected: String,
+}
+
+struct Input {
+    answers: VecDeque<String>,
+    mode: InputMode,
+}
+
+enum InputMode {
+    Test,
+    Stdin,
+}
+
+impl Input {
+    fn new() -> Self {
+        match env::var("CCS_TEST_ANSWERS") {
+            Ok(value) => Self {
+                answers: value
+                    .split('|')
+                    .filter(|item| !item.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect(),
+                mode: InputMode::Test,
+            },
+            Err(_) => Self {
+                answers: VecDeque::new(),
+                mode: InputMode::Stdin,
+            },
+        }
+    }
+
+    fn next_required(&mut self, field: &str) -> Result<String> {
+        if let Some(value) = self.answers.pop_front() {
+            return Ok(value);
+        }
+        match self.mode {
+            InputMode::Test => bail!("missing test answer for {field}"),
+            InputMode::Stdin => read_prompt(field, false)?
+                .ok_or_else(|| anyhow::anyhow!("missing input for {field}")),
+        }
+    }
+
+    fn next_optional(&mut self, field: &str) -> Result<Option<String>> {
+        if let Some(value) = self.answers.pop_front() {
+            return Ok(Some(value));
+        }
+        match self.mode {
+            InputMode::Test => Ok(None),
+            InputMode::Stdin => read_prompt(field, true),
+        }
+    }
+}
+
+fn read_prompt(field: &str, optional: bool) -> Result<Option<String>> {
+    let suffix = if optional { " (optional)" } else { "" };
+    print!("{field}{suffix}: ");
+    io::stdout().flush()?;
+
+    let mut line = String::new();
+    let bytes = io::stdin().read_line(&mut line)?;
+    if bytes == 0 {
+        return Ok(None);
+    }
+
+    Ok(Some(line.trim().to_string()))
 }

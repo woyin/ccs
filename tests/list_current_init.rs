@@ -49,6 +49,20 @@ fn init_creates_example_index_and_profile() {
     cmd.arg("init");
     cmd.assert().success();
 
-    assert!(config_dir.path().join("index.json").exists());
-    assert!(config_dir.path().join("default.json").exists());
+    let index_path = config_dir.path().join("index.json");
+    let profile_path = config_dir.path().join("default.json");
+    assert!(index_path.exists());
+    assert!(profile_path.exists());
+
+    let index: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(index_path).unwrap()).unwrap();
+    let profile: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(profile_path).unwrap()).unwrap();
+
+    assert_eq!(index["base_urls"][0]["name"], "official");
+    assert_eq!(
+        profile["env"]["ANTHROPIC_BASE_URL"],
+        "https://api.anthropic.com"
+    );
+    assert_eq!(profile["model"], "claude-sonnet-4-6");
 }

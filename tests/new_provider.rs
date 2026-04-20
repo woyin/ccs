@@ -45,6 +45,26 @@ fn creates_index_json_from_scratch() {
 }
 
 #[test]
+fn np_can_read_provider_input_from_stdin() {
+    let workspace = tempdir().unwrap();
+    let config_dir = tempdir().unwrap();
+
+    let mut cmd = Command::cargo_bin("ccs").unwrap();
+    cmd.current_dir(workspace.path());
+    cmd.env("CCS_CONFIG_DIR", config_dir.path());
+    cmd.args(["np"]);
+    cmd.write_stdin(
+        "provider-stdin\nhttps://provider-stdin.example\nskip\nhaiku-stdin\nopus-stdin\nsonnet-stdin\nsonnet\nkey-stdin\ntoken-stdin\nno\n",
+    );
+    cmd.assert().success();
+
+    let index = fs::read_to_string(config_dir.path().join("index.json")).unwrap();
+    assert!(index.contains("provider-stdin"));
+    assert!(index.contains("https://provider-stdin.example"));
+    assert!(index.contains("token-stdin"));
+}
+
+#[test]
 fn declines_profile_generation_when_answer_is_no() {
     let workspace = tempdir().unwrap();
     let config_dir = tempdir().unwrap();

@@ -5,36 +5,38 @@ use anyhow::{Context, Result, bail};
 use crate::schema::{BaseUrlEntry, IndexConfig, ProfileConfig};
 
 const DEFAULT_PROFILE_JSON: &str = r#"{
-  \"env\": {
-    \"ANTHROPIC_AUTH_TOKEN\": \"replace-me\",
-    \"ANTHROPIC_BASE_URL\": \"https://api.anthropic.com\",
-    \"ANTHROPIC_DEFAULT_HAIKU_MODEL\": \"claude-haiku-4-5-20251001\",
-    \"ANTHROPIC_DEFAULT_OPUS_MODEL\": \"claude-opus-4-7\",
-    \"ANTHROPIC_DEFAULT_SONNET_MODEL\": \"claude-sonnet-4-6\"
+  "env": {
+    "ANTHROPIC_AUTH_TOKEN": "replace-me",
+    "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5-20251001",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-7",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-6"
   },
-  \"model\": \"claude-sonnet-4-6\"
-}\n"#;
+  "model": "claude-sonnet-4-6"
+}
+"#;
 
 const DEFAULT_INDEX_JSON: &str = r#"{
-  \"base_urls\": [
+  "base_urls": [
     {
-      \"name\": \"official\",
-      \"url\": \"https://api.anthropic.com\",
-      \"keys\": [
+      "name": "official",
+      "url": "https://api.anthropic.com",
+      "keys": [
         {
-          \"name\": \"default\",
-          \"token\": \"replace-me\",
-          \"models\": {
-            \"haiku\": \"claude-haiku-4-5-20251001\",
-            \"opus\": \"claude-opus-4-7\",
-            \"sonnet\": \"claude-sonnet-4-6\",
-            \"default\": \"sonnet\"
+          "name": "default",
+          "token": "replace-me",
+          "models": {
+            "haiku": "claude-haiku-4-5-20251001",
+            "opus": "claude-opus-4-7",
+            "sonnet": "claude-sonnet-4-6",
+            "default": "sonnet"
           }
         }
       ]
     }
   ]
-}\n"#;
+}
+"#;
 
 pub fn config_dir() -> Result<PathBuf> {
     if let Some(value) = env::var_os("CCS_CONFIG_DIR") {

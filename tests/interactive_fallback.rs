@@ -81,6 +81,45 @@ fn raw_collects_all_fields_and_writes_output() {
     assert!(!config_dir.path().join("raw.json").exists());
 }
 
+#[test]
+fn missing_index_can_read_manual_input_from_stdin() {
+    let workspace = tempdir().unwrap();
+    let config_dir = tempdir().unwrap();
+
+    let mut cmd = Command::cargo_bin("ccs").unwrap();
+    cmd.current_dir(workspace.path());
+    cmd.env("CCS_CONFIG_DIR", config_dir.path());
+    cmd.write_stdin(
+        "token-stdin\nhttps://stdin.example\nhaiku-stdin\nopus-stdin\nsonnet-stdin\nopus-stdin\n",
+    );
+    cmd.assert().success();
+
+    let written = fs::read_to_string(target_path(workspace.path())).unwrap();
+    assert!(written.contains("token-stdin"));
+    assert!(written.contains("https://stdin.example"));
+    assert!(written.contains("opus-stdin"));
+}
+
+#[test]
+fn raw_can_read_manual_input_from_stdin() {
+    let workspace = tempdir().unwrap();
+    let config_dir = tempdir().unwrap();
+
+    let mut cmd = Command::cargo_bin("ccs").unwrap();
+    cmd.current_dir(workspace.path());
+    cmd.env("CCS_CONFIG_DIR", config_dir.path());
+    cmd.arg("raw");
+    cmd.write_stdin(
+        "token-stdin-raw\nhttps://stdin-raw.example\nhaiku-stdin-raw\nopus-stdin-raw\nsonnet-stdin-raw\nsonnet-stdin-raw\n",
+    );
+    cmd.assert().success();
+
+    let written = fs::read_to_string(target_path(workspace.path())).unwrap();
+    assert!(written.contains("token-stdin-raw"));
+    assert!(written.contains("https://stdin-raw.example"));
+    assert!(written.contains("sonnet-stdin-raw"));
+}
+
 fn target_path(workspace: &Path) -> std::path::PathBuf {
     workspace.join(".claude").join("settings.local.json")
 }
